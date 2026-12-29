@@ -1,2 +1,5 @@
 flask
 requests
+streamlit
+gTTS
+streamlit-mic-recorder
