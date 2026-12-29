@@ -60,6 +60,24 @@ st.markdown("""
     border: 1px solid #dddddd;
 }
 
+div[data-testid="stChatMessage"]:has(> [data-testid="stChatMessageAvatarUser"]) {
+    justify-content: flex-end;
+}
+
+div[data-testid="stChatMessage"]:has(> [data-testid="stChatMessageAvatarUser"])
+> [data-testid="stChatMessageContent"] {
+    flex: 0 1 auto;
+    width: fit-content;
+    max-width: calc(100% - 4rem);
+    margin: 0;
+    text-align: right;
+}
+
+div[data-testid="stChatMessage"]:has(> [data-testid="stChatMessageAvatarUser"])
+[data-testid="stMarkdownContainer"] {
+    text-align: right;
+}
+
 footer {
     visibility: hidden;
 }
@@ -231,6 +249,7 @@ with send_col:
 
 # CHOOSE MESSAGE
 prompt = None
+voice_prompt = False
 
 if st.session_state.pending_prompt:
     prompt = st.session_state.pending_prompt
@@ -238,6 +257,7 @@ if st.session_state.pending_prompt:
 
 elif voice_text:
     prompt = voice_text
+    voice_prompt = True
 
 elif send_clicked and user_text.strip():
     prompt = user_text.strip()
@@ -301,8 +321,8 @@ if prompt:
 
             st.markdown(answer)
 
-            # AI VOICE REPLY
-            if not answer.startswith("Unable to connect"):
+            # Only microphone requests receive spoken replies.
+            if voice_prompt and not answer.startswith("Unable to connect"):
 
                 try:
                     audio = gTTS(text=answer, lang="en")

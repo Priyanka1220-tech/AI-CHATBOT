@@ -129,11 +129,14 @@ body {
     overflow-y: auto;
     padding: 20px 8%;
     display: none;
+    flex-direction: column;
 }
 
 .message {
-    max-width: 850px;
-    margin: 18px auto;
+    display: block;
+    width: fit-content;
+    max-width: 75%;
+    margin: 18px 0;
     line-height: 1.6;
     font-size: 16px;
     white-space: pre-wrap;
@@ -144,13 +147,15 @@ body {
     background: #f2f2f2;
     padding: 13px 18px;
     border-radius: 20px;
-    margin-left: auto;
-    max-width: 75%;
-    width: fit-content;
+    align-self: flex-end;
+    text-align: left;
 }
 
 .ai-message {
+    background: transparent;
     padding: 12px 5px;
+    align-self: flex-start;
+    text-align: left;
 }
 
 .composer-area {
@@ -177,7 +182,7 @@ body {
     flex-shrink: 0;
 }
 
-.plus-button, .mic-button, .send-button, .voice-button {
+.plus-button, .mic-button, .send-button, .voice-button, .stop-voice-button {
     width: 42px;
     height: 42px;
     border-radius: 50%;
@@ -215,6 +220,17 @@ body {
     display: none;
 }
 
+.stop-voice-button {
+    background: #fee2e2;
+    color: #991b1b;
+    font-size: 18px;
+    display: none;
+}
+
+.stop-voice-button.visible {
+    display: block;
+}
+
 .file-info, .status {
     max-width: 950px;
     margin: 8px auto;
@@ -238,7 +254,20 @@ body {
     .composer-area { padding: 12px 8px; }
     .composer { gap: 5px; }
     #messageInput { font-size: 14px; }
-    .chat-area { padding: 10px; }
+    .chat-area {
+        padding: 10px;
+        flex-direction: column;
+    }
+    .message {
+        max-width: 88%;
+        font-size: 15px;
+    }
+    .user-message {
+        align-self: flex-end;
+    }
+    .ai-message {
+        align-self: flex-start;
+    }
 }
 </style>
 </head>
@@ -297,13 +326,13 @@ body {
             autocomplete="off">
 
             <button class="mic-button"
-            onclick="startVoice()" title="Voice input">🎤</button>
+            onclick="startVoice()" title="Ask using microphone">🎤</button>
 
             <button class="send-button" id="sendButton"
             onclick="sendMessage(false)">↑</button>
 
-            <button class="voice-button"
-            onclick="startVoice()" title="Voice input">≋</button>
+            <button class="stop-voice-button" id="stopVoiceButton"
+            onclick="stopVoice()" title="Stop voice playback">■</button>
         </div>
 
         <div class="file-info" id="fileInfo"></div>
@@ -317,6 +346,7 @@ let chats = [];
 let currentChatId = null;
 let fileText = "";
 let busy = false;
+let activeVoice = null;
 
 const input = document.getElementById("messageInput");
 const sendButton = document.getElementById("sendButton");
@@ -386,12 +416,12 @@ function openChat(id) {
     const chat = getCurrentChat();
     if (!chat) return;
 
-    window.speechSynthesis.cancel();
+    stopVoice();
     area.innerHTML = "";
 
     if (chat.messages.length > 0) {
         document.getElementById("welcome").style.display = "none";
-        area.style.display = "block";
+        area.style.display = "flex";
 
         chat.messages.forEach(msg => {
             addMessage(msg.content, msg.role);
@@ -414,7 +444,7 @@ function openChat(id) {
 function newChat() {
     if (busy) return;
 
-    window.speechSynthesis.cancel();
+    stopVoice();
     currentChatId = null;
     fileText = "";
     input.value = "";
@@ -453,17 +483,37 @@ async function handleFile(event) {
 // DISPLAY MESSAGE
 function addMessage(text, role) {
     document.getElementById("welcome").style.display = "none";
-    area.style.display = "block";
+    area.style.display = "flex";
 
     const message = document.createElement("div");
     message.className = "message " +
         (role === "user" ? "user-message" : "ai-message");
 
-    message.textContent = text;
+    message.textContent = role === "assistant"
+        ? cleanAssistantText(text)
+        : text;
     area.appendChild(message);
     area.scrollTop = area.scrollHeight;
 
     return message;
+}
+
+// Remove Markdown control symbols while preserving readable line structure.
+function cleanAssistantText(text) {
+    return String(text)
+        .replace(/\\([\\`*_{}\[\]()#+\-.!>])/g, "$1")
+        .replace(/```[^\n]*\n?/g, "")
+        .replace(/`([^`]*)`/g, "$1")
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/^[ \t]*[-+*][ \t]+/gm, "• ")
+        .replace(/\*\*/g, "")
+        .replace(/__/g, "")
+        .replace(/~~/g, "")
+        .replace(/[*_`]/g, "")
+        .replace(/^\s*>\s?/gm, "")
+        .trim();
 }
 
 // SEND MESSAGE
@@ -480,8 +530,7 @@ async function sendMessage(fromVoice = false) {
 
     busy = true;
 
-    // Stop any previous speech.
-    window.speechSynthesis.cancel();
+    stopVoice();
 
     if (!currentChatId) createChat();
 
@@ -548,7 +597,7 @@ async function sendMessage(fromVoice = false) {
 
                 if (parsed.token) {
                     answer += parsed.token;
-                    answerElement.textContent = answer;
+                    answerElement.textContent = cleanAssistantText(answer);
                     area.scrollTop = area.scrollHeight;
                 }
             }
@@ -556,6 +605,8 @@ async function sendMessage(fromVoice = false) {
 
         if (!answer) throw new Error("AI returned an empty response.");
 
+        answer = cleanAssistantText(answer);
+        answerElement.textContent = answer;
         chat.messages.push({
             role: "assistant",
             content: answer
@@ -597,7 +648,7 @@ function startVoice() {
 
     if (busy) return;
 
-    window.speechSynthesis.cancel();
+    stopVoice();
 
     const recognition = new SpeechRecognition();
     recognition.lang = "en-IN";
@@ -626,13 +677,40 @@ function startVoice() {
 function speakAnswer(text) {
     if (!("speechSynthesis" in window)) return;
 
-    window.speechSynthesis.cancel();
+    stopVoice();
 
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.lang = "en-IN";
-    speech.rate = 1;
+    activeVoice = new SpeechSynthesisUtterance(text);
+    activeVoice.lang = "en-IN";
+    activeVoice.rate = 1;
+    activeVoice.onstart = function() {
+        document.getElementById("stopVoiceButton")
+            .classList.add("visible");
+        status.textContent = "Speaking AI response...";
+    };
+    activeVoice.onend = function() {
+        activeVoice = null;
+        document.getElementById("stopVoiceButton")
+            .classList.remove("visible");
+        if (!busy) status.textContent = "";
+    };
+    activeVoice.onerror = function() {
+        activeVoice = null;
+        document.getElementById("stopVoiceButton")
+            .classList.remove("visible");
+        if (!busy) status.textContent = "";
+    };
 
-    window.speechSynthesis.speak(speech);
+    window.speechSynthesis.speak(activeVoice);
+}
+
+// STOP VOICE PLAYBACK
+function stopVoice() {
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+    activeVoice = null;
+    document.getElementById("stopVoiceButton")
+        .classList.remove("visible");
 }
 
 // TYPING ALWAYS USES TEXT MODE
